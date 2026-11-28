@@ -56,31 +56,17 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 class MainActivity : ComponentActivity() {
-    private val pendingLink = mutableStateOf<String?>(null)
     private val adsInitialized = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
-        handleIntent(intent)
         CoroutineScope(Dispatchers.IO).launch {
             MobileAds.initialize(this@MainActivity) {
                 adsInitialized.value = true
             }
         }
-        setContent { ChatRewindTheme { Root(pendingLink, adsInitialized) } }
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        handleIntent(intent)
-    }
-
-    private fun handleIntent(i: Intent?) {
-        val raw = i?.getStringExtra(Intent.EXTRA_TEXT) ?: i?.dataString ?: return
-        val hit = Regex("instagram\\.com/(?:[^/?#]+/)?(?:reel|reels|p|tv)/[A-Za-z0-9_-]+").find(raw) ?: return
-        pendingLink.value = "https://www.${hit.value}"
+        setContent { ChatRewindTheme { Root(adsInitialized) } }
     }
 }
 
@@ -100,7 +86,7 @@ fun allSetupReady(ctx: Context): Boolean =
 /* ------------------------------ ROOT ------------------------------ */
 
 @Composable
-fun Root(pendingLink: MutableState<String?>, adsInitialized: State<Boolean>) {
+fun Root(adsInitialized: State<Boolean>) {
     val ctx = LocalContext.current
     val dao = remember { AppDb.get(ctx).dao() }
     val messages by dao.messages().collectAsState(initial = emptyList())
@@ -122,7 +108,7 @@ fun Root(pendingLink: MutableState<String?>, adsInitialized: State<Boolean>) {
             Prefs.get(ctx).edit().putBoolean("setup_skipped", true).apply()
         })
     } else {
-        MainScaffold(messages, tab, pendingLink, adsInitialized.value) { tab = it }
+        MainScaffold(messages, tab, adsInitialized.value) { tab = it }
     }
 
     update?.let { u ->
@@ -151,22 +137,16 @@ fun Root(pendingLink: MutableState<String?>, adsInitialized: State<Boolean>) {
 fun MainScaffold(
     messages: List<SavedMessage>,
     tab: Int,
-    pendingLink: MutableState<String?>,
     adsInitialized: Boolean,
     onTab: (Int) -> Unit
 ) {
-    val tabs = listOf("💬" to "Messages", "🖼" to "Status", "🎤" to "Voice", "🎬" to "Reels", "⚙" to "Settings")
+    val tabs = listOf("💬" to "Messages", "🖼" to "Status", "🎤" to "Voice", "⚙" to "Settings")
     val deleted = messages.count { it.isDeleted }
     val subtitle = when (tab) {
         0 -> "${messages.size} saved  •  $deleted deleted"
         1 -> "Keep the statuses you have viewed"
         2 -> "Listen to voice messages again"
-        3 -> "Save public Instagram Reels"
         else -> "Setup and options"
-    }
-
-    LaunchedEffect(pendingLink.value) {
-        if (pendingLink.value != null) onTab(3)
     }
 
     Scaffold(
@@ -193,7 +173,6 @@ fun MainScaffold(
                 0 -> MessagesScreen(messages)
                 1 -> StatusScreen()
                 2 -> VoiceScreen()
-                3 -> ReelsScreen(pendingLink.value) { pendingLink.value = null }
                 else -> SettingsScreen()
             }
         }
@@ -510,148 +489,6 @@ fun VoiceScreen() {
                         if (isPlaying) VoicePlayer.stop()
                         scope.launch(Dispatchers.IO) { File(f.path).delete(); AppDb.get(ctx).dao().deleteFile(f) }
                     }.padding(8.dp))
-                }
-            }
-        }
-    }
-}
-
-/* ------------------------------ REELS ------------------------------ */
-
-@Composable
-fun ReelsScreen(pendingLink: String? = null, onConsumed: () -> Unit = {}) {
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val files by AppDb.get(ctx).dao().files("reel").collectAsState(initial = emptyList())
-    val loader = remember { ImageLoader.Builder(ctx).components { add(VideoFrameDecoder.Factory()) }.build() }
-    var link by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val cs = MaterialTheme.colorScheme
-
-    fun openInApp(url: String) {
-        if (url.isBlank()) {
-            error = "Paste a link first."
-            return
-        }
-        ctx.startActivity(Intent(ctx, ReelWebActivity::class.java).putExtra("url", url.trim()))
-    }
-
-    fun start(url: String) {
-        if (url.isBlank() || busy) return
-        busy = true
-        error = null
-        scope.launch {
-            when (val r = ReelDownloader.download(ctx, url)) {
-                is ReelResult.Ok -> {
-                    link = ""
-                    Toast.makeText(ctx, "${r.files.size} saved ✅", Toast.LENGTH_SHORT).show()
-                }
-                is ReelResult.Error -> {
-                    error = r.message
-                    if (r.message.contains("download fail")) openInApp(url)
-                }
-            }
-            busy = false
-        }
-    }
-
-    LaunchedEffect(pendingLink) {
-        val p = pendingLink ?: return@LaunchedEffect
-        link = p
-        onConsumed()
-        start(p)
-    }
-
-    LazyColumn(
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        item {
-            AppCard(container = cs.primaryContainer) {
-                Column(Modifier.padding(16.dp)) {
-                    Text("Paste a public Reel or post link", fontWeight = FontWeight.Bold, color = cs.onPrimaryContainer)
-                    Text(
-                        "Direct download fail ho to “Search in app” dabao — page app ke andar khulega, wahan se download hoga.",
-                        fontSize = 12.sp, color = cs.onPrimaryContainer
-                    )
-                }
-            }
-        }
-        item {
-            OutlinedTextField(
-                value = link, onValueChange = { link = it; error = null }, singleLine = true,
-                placeholder = { Text("https://www.instagram.com/reel/...") },
-                shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()
-            )
-        }
-        item {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Button(
-                    onClick = {
-                        val url = link.trim()
-                        if (url.isBlank()) error = "Paste a link first." else start(url)
-                    },
-                    enabled = !busy, modifier = Modifier.weight(1f)
-                ) { Text(if (busy) "Downloading…" else "Download") }
-
-                OutlinedButton(
-                    onClick = { openInApp(link) },
-                    enabled = !busy, modifier = Modifier.weight(1f)
-                ) { Text("Search in app") }
-            }
-        }
-        error?.let { msg ->
-            item {
-                AppCard(container = cs.errorContainer) {
-                    Column(Modifier.padding(14.dp)) {
-                        Text(msg, color = cs.onErrorContainer, fontSize = 13.sp)
-                        Spacer(Modifier.height(10.dp))
-                        FilledTonalButton(onClick = { openInApp(link) }) { Text("Try in-app browser") }
-                    }
-                }
-            }
-        }
-        item { Spacer(Modifier.height(4.dp)) }
-        if (files.isEmpty()) {
-            item {
-                EmptyState("🎬", "No reels saved yet", "Paste a public Reel link above to download it.")
-            }
-        }
-        items(files, key = { it.id }) { f ->
-            AppCard {
-                Column {
-                    Box(
-                        Modifier.fillMaxWidth().aspectRatio(16f / 9f)
-                            .clip(RoundedCornerShape(18.dp))
-                            .clickable { openFile(ctx, f.path) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        AsyncImage(
-                            model = File(f.path), imageLoader = loader, contentDescription = null,
-                            contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
-                        )
-                        if (f.name.endsWith(".mp4", true)) {
-                            Box(
-                                Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f)),
-                                contentAlignment = Alignment.Center
-                            ) { Text("▶", color = Color.White, fontSize = 18.sp) }
-                        }
-                    }
-                    Row(Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        FilledTonalButton(onClick = {
-                            scope.launch {
-                                val ok = withContext(Dispatchers.IO) { saveToGallery(ctx, f) }
-                                Toast.makeText(ctx, if (ok) "Saved to gallery" else "Couldn’t save", Toast.LENGTH_SHORT).show()
-                            }
-                        }) { Text("⬇ Save") }
-                        OutlinedButton(onClick = {
-                            scope.launch(Dispatchers.IO) { File(f.path).delete(); AppDb.get(ctx).dao().deleteFile(f) }
-                        }) { Text("Delete") }
-                    }
                 }
             }
         }

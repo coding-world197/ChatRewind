@@ -1,0 +1,2 @@
+This is also published as privacy.html (host it on your website, e.g. yoursite.com/privacy.html)
+and the URL goes in the Amazon Developer Console under: Target Your App > Privacy Policy URL.
