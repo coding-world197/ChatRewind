@@ -7,16 +7,34 @@
 
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
+    <!-- Advertiser ID, Start.io ke liye -->
+    <uses-permission android:name="android.permission.AD_ID" />
+
     <application
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:label="ChatRewind"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
 
-        <!-- AdMob App ID -->
+        <!-- Start.io App ID -->
         <meta-data
-            android:name="com.google.android.gms.ads.APPLICATION_ID"
-            android:value="ca-app-pub-6236302774633451~4843754137" />
+            android:name="com.startapp.sdk.APPLICATION_ID"
+            android:value="173983726" />
+
+        <!-- App khulte hi full page ad na aaye -->
+        <meta-data
+            android:name="com.startapp.sdk.SPLASH_ENABLED"
+            android:value="false" />
+
+        <!-- Back dabane par ad na aaye -->
+        <meta-data
+            android:name="com.startapp.sdk.RETURN_ADS_ENABLED"
+            android:value="false" />
+
+        <!-- App bachon ke liye primarily nahi hai -->
+        <meta-data
+            android:name="com.startapp.sdk.MIXED_AUDIENCE"
+            android:value="false" />
 
         <!-- Main Activity -->
         <activity
@@ -27,6 +45,20 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="instagram.com" />
+                <data android:scheme="https" android:host="www.instagram.com" />
             </intent-filter>
 
         </activity>
