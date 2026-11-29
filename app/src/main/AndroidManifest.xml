@@ -19,7 +19,7 @@
         <!-- Start.io App ID -->
         <meta-data
             android:name="com.startapp.sdk.APPLICATION_ID"
-            android:value="173983726" />
+            android:value="210456418" />
 
         <!-- App khulte hi full page ad na aaye -->
         <meta-data
