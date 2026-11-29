@@ -61,12 +61,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
 
-        // TEMPORARY, for debugging only: forces a guaranteed test ad creative so we can
-        // confirm the Start.io wiring itself works, independent of real ad demand/fill.
-        // Remove setTestAdsEnabled(true) before any real release build.
-        com.startapp.sdk.adsbase.StartAppSDK.init(this, "210456418", true)
-        com.startapp.sdk.adsbase.StartAppSDK.setTestAdsEnabled(true)
-
         setContent { ChatRewindTheme { Root(adsInitialized) } }
     }
 }
