@@ -17,7 +17,7 @@ android {
         minSdk = 29
         targetSdk = 34
         // IMPORTANT: increase versionCode by 1 for every update you release
-        versionCode = 32
+        versionCode = 33
         versionName = "4.7"
     }
     signingConfigs {
