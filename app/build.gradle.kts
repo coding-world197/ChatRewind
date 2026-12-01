@@ -1,4 +1,3 @@
-id("com.google.gms.google-services") version "4.4.2" apply false
 plugins {
     id("com.google.gms.google-services")
     id("com.android.application")
@@ -53,7 +52,7 @@ android {
 }
 dependencies {
     implementation(platform("com.google.firebase:firebase-bom:33.5.1"))
-    implementation("com.google.firebase:firebase-analytics") 
+    implementation("com.google.firebase:firebase-analytics")
     implementation(platform("androidx.compose:compose-bom:2024.09.00"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")
