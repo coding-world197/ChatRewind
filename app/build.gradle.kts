@@ -19,8 +19,8 @@ android {
         minSdk = 29
         targetSdk = 34
         // IMPORTANT: increase versionCode by 1 for every update you release
-        versionCode = 33
-        versionName = "4.7"
+        versionCode = 34
+        versionName = "4.8"
     }
     signingConfigs {
         if (ksFile != null) {
