@@ -14,7 +14,7 @@ val ksFile: java.io.File? = System.getenv("KEYSTORE_PATH")?.let { file(it) }?.ta
 
 android {
     namespace = "com.example.msgsaver"
-    compileSdk = 34
+    compileSdk = 35
     defaultConfig {
         applicationId = "com.example.msgsaver"
         minSdk = 29
@@ -65,9 +65,9 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.9.2")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.6")
     implementation("androidx.documentfile:documentfile:1.0.1")
-    implementation("androidx.room:room-runtime:2.6.1")
-    implementation("androidx.room:room-ktx:2.6.1")
-    ksp("androidx.room:room-compiler:2.6.1")
+    implementation("androidx.room:room-runtime:2.7.2")
+    implementation("androidx.room:room-ktx:2.7.2")
+    ksp("androidx.room:room-compiler:2.7.2")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("io.coil-kt:coil-video:2.7.0")
     implementation("com.startapp:inapp-sdk:5.3.1")
