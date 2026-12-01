@@ -60,6 +60,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
+        AnalyticsHelper.init(this)
 
         setContent { ChatRewindTheme { Root(adsInitialized) } }
     }
@@ -142,6 +143,13 @@ fun MainScaffold(
         1 -> "Keep the statuses you have viewed"
         2 -> "Listen to voice messages again"
         else -> "Setup and options"
+    }
+
+    LaunchedEffect(tab) {
+        val name = when (tab) {
+            0 -> "Messages"; 1 -> "Status"; 2 -> "Voice"; else -> "Settings"
+        }
+        AnalyticsHelper.logScreenView(name)
     }
 
     Scaffold(
