@@ -3,8 +3,6 @@ package com.example.msgsaver
 import android.content.Context
 import android.os.Bundle
 import com.google.firebase.analytics.FirebaseAnalytics
-import com.google.firebase.analytics.ktx.analytics
-import com.google.firebase.ktx.Firebase
 
 /**
  * Thin wrapper around Firebase Analytics.
@@ -17,7 +15,7 @@ object AnalyticsHelper {
     private var analytics: FirebaseAnalytics? = null
 
     fun init(ctx: Context) {
-        if (analytics == null) analytics = Firebase.analytics
+        if (analytics == null) analytics = FirebaseAnalytics.getInstance(ctx.applicationContext)
     }
 
     /** Call when the user switches to a tab, so we know which features are actually used. */
