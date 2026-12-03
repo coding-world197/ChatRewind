@@ -59,7 +59,15 @@ fun DownloaderScreen() {
                 }
             },
             enabled = !fetching && !saving, modifier = Modifier.fillMaxWidth()
-        ) { Text(if (fetching) "Looking for the video..." else "Fetch video") }
+        ) {
+            if (fetching) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = LocalContentColor.current
+                )
+                Spacer(Modifier.width(10.dp))
+            }
+            Text(if (fetching) "Looking for the video..." else "Fetch video")
+        }
 
         if (error.isNotEmpty()) {
             Spacer(Modifier.height(10.dp))

@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
 import android.provider.MediaStore
+import android.util.Log
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
@@ -27,13 +28,16 @@ object Downloader {
     }
 
     private fun friendly(e: Throwable): String {
-        val m = (e.message ?: "").lowercase()
+        val raw = e.message ?: ""
+        val m = raw.lowercase()
+        val line = raw.lines().lastOrNull { it.contains("ERROR", true) } ?: raw.lines().lastOrNull { it.isNotBlank() } ?: ""
+        val detail = if (line.isBlank()) "" else "\n\nDetails: " + line.take(180)
         return when {
             "private" in m -> "This video is private."
             "login" in m || "cookies" in m || "sign in" in m -> "This site needs login for this video."
             "unsupported url" in m -> "This link is not supported."
             "unable to resolve" in m || "network" in m || "timed out" in m -> "No internet connection."
-            else -> "Could not get this video. Make sure the link is public."
+            else -> "Could not get this video. Make sure the link is public.$detail"
         }
     }
 
@@ -55,17 +59,31 @@ object Downloader {
             var uri: Uri? = null
             try {
                 ensureInit(ctx)
-                val req = YoutubeDLRequest(link).apply {
-                    addOption("--no-playlist")
-                    addOption("-f", "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b")
-                    addOption("--merge-output-format", "mp4")
-                    addOption("-o", File(dir, "%(id)s.%(ext)s").absolutePath)
+                // 1st try: best video+audio merged. 2nd try: a single ready-made file (no merging needed).
+                val formats = listOf("bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b", "b[ext=mp4]/b")
+                var file: File? = null
+                var lastErr: Throwable? = null
+                for (f in formats) {
+                    dir.listFiles()?.forEach { it.delete() }
+                    try {
+                        val req = YoutubeDLRequest(link).apply {
+                            addOption("--no-playlist")
+                            addOption("-f", f)
+                            addOption("--merge-output-format", "mp4")
+                            addOption("-o", File(dir, "%(id)s.%(ext)s").absolutePath)
+                        }
+                        YoutubeDL.getInstance().execute(req, null) { p, _, _ -> onProgress((p / 100f).coerceIn(0f, 1f)) }
+                        file = dir.listFiles()
+                            ?.filter { it.isFile && it.length() > 0 && !it.name.endsWith(".part") && !it.name.endsWith(".ytdl") }
+                            ?.maxByOrNull { it.length() }
+                        if (file != null) break
+                        lastErr = Exception("ERROR: no file was produced")
+                    } catch (e: Exception) {
+                        lastErr = e
+                        Log.e("Downloader", "attempt with format $f failed", e)
+                    }
                 }
-                YoutubeDL.getInstance().execute(req, null) { p, _, _ -> onProgress((p / 100f).coerceIn(0f, 1f)) }
-
-                val file = dir.listFiles()?.filter { it.isFile && it.length() > 0 && !it.name.endsWith(".part") }
-                    ?.maxByOrNull { it.length() }
-                    ?: throw Exception("empty")
+                if (file == null) throw lastErr ?: Exception("download failed")
 
                 val values = ContentValues().apply {
                     put(MediaStore.Video.Media.DISPLAY_NAME, "ChatRewind_${System.currentTimeMillis()}.mp4")
@@ -75,13 +93,13 @@ object Downloader {
                 }
                 val resolver = ctx.contentResolver
                 uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
-                    ?: throw Exception("Could not create the file.")
+                    ?: throw Exception("ERROR: could not create the file in gallery")
                 resolver.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out) } }
                 resolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
                 Result.success(uri)
             } catch (e: Exception) {
                 uri?.let { ctx.contentResolver.delete(it, null, null) }
-                Result.failure(Exception(friendly(e)))
+                Result.failure(Exception(friendly(e).replace("Could not get this video. Make sure the link is public.", "Could not download this video.")))
             } finally {
                 dir.deleteRecursively()
             }
