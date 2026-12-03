@@ -26,15 +26,16 @@ fun DownloaderScreen() {
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
     var link by remember { mutableStateOf("") }
-    var info by remember { mutableStateOf<VideoInfo?>(null) }
+    var info by remember { mutableStateOf<MediaInfo?>(null) }
     var error by remember { mutableStateOf("") }
     var fetching by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
+    var progress by remember { mutableStateOf(0f) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Text("Paste a public video link", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
         Text(
-            "Instagram, Facebook, TikTok and YouTube.",
+            "Facebook, TikTok, YouTube and more. Instagram is coming soon.",
             color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium
         )
         Spacer(Modifier.height(12.dp))
@@ -50,9 +51,10 @@ fun DownloaderScreen() {
             onClick = {
                 val l = link.trim()
                 if (l.isEmpty()) { error = "Paste a link first."; return@Button }
+                if (l.contains("instagram.com", true)) { error = "Instagram support is coming soon."; return@Button }
                 scope.launch {
                     fetching = true; info = null; error = ""
-                    Downloader.info(l).onSuccess { info = it }.onFailure { error = it.message.orEmpty() }
+                    Downloader.info(ctx, l).onSuccess { info = it }.onFailure { error = it.message.orEmpty() }
                     fetching = false
                 }
             },
@@ -88,8 +90,8 @@ fun DownloaderScreen() {
                         Button(
                             onClick = {
                                 scope.launch {
-                                    saving = true; error = ""
-                                    Downloader.save(ctx, link.trim())
+                                    saving = true; error = ""; progress = 0f
+                                    Downloader.save(ctx, link.trim()) { progress = it }
                                         .onSuccess {
                                             Toast.makeText(ctx, "Saved in Movies/ChatRewind", Toast.LENGTH_LONG).show()
                                         }
@@ -98,7 +100,11 @@ fun DownloaderScreen() {
                                 }
                             },
                             enabled = !saving, modifier = Modifier.fillMaxWidth()
-                        ) { Text(if (saving) "Downloading..." else "Save video") }
+                        ) { Text(if (saving) "Downloading... ${(progress * 100).toInt()}%" else "Save video") }
+                        if (saving) {
+                            Spacer(Modifier.height(8.dp))
+                            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                        }
                     }
                 }
             }

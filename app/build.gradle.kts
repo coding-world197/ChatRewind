@@ -22,7 +22,9 @@ android {
         // IMPORTANT: increase versionCode by 1 for every update you release
         versionCode = 35
         versionName = "4.9"
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
+    packaging { jniLibs { useLegacyPackaging = true } }
     signingConfigs {
         if (ksFile != null) {
             create("release") {
@@ -71,4 +73,6 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("io.coil-kt:coil-video:2.7.0")
     implementation("com.startapp:inapp-sdk:5.3.1")
+    implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
+    implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")
 }

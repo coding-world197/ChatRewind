@@ -4,76 +4,86 @@ import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
 import android.provider.MediaStore
+import com.yausername.ffmpeg.FFmpeg
+import com.yausername.youtubedl_android.YoutubeDL
+import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
-import java.net.URLEncoder
+import java.io.File
 
-data class VideoInfo(val title: String, val thumbnail: String?, val uploader: String?, val duration: Int?)
+data class MediaInfo(val title: String, val thumbnail: String?, val uploader: String?, val duration: Int?)
 
-/** Talks to the downloader backend (see /backend). yt-dlp runs on the server, never inside the app. */
+/** Runs yt-dlp directly inside the app (youtubedl-android). No server needed. */
 object Downloader {
-    // Emulator: 10.0.2.2 = your computer. Real phone on same Wi-Fi: http://<PC-IP>:5000
-    // Production: your https:// server URL.
-    const val BASE_URL = "http://10.0.2.2:5000"
+    private var ready = false
 
-    private fun errorText(c: HttpURLConnection): String {
-        val body = try { c.errorStream?.bufferedReader()?.readText().orEmpty() } catch (e: Exception) { "" }
-        return try { JSONObject(body).optString("error") } catch (e: Exception) { body }
-            .ifBlank { "Server error (${c.responseCode})" }
+    @Synchronized
+    private fun ensureInit(ctx: Context) {
+        if (ready) return
+        val app = ctx.applicationContext
+        YoutubeDL.getInstance().init(app)
+        try { FFmpeg.getInstance().init(app) } catch (e: Exception) { /* merging may be unavailable */ }
+        ready = true
     }
 
-    suspend fun info(link: String): Result<VideoInfo> = withContext(Dispatchers.IO) {
-        try {
-            val c = URL("$BASE_URL/api/info").openConnection() as HttpURLConnection
-            c.requestMethod = "POST"
-            c.doOutput = true
-            c.connectTimeout = 10000
-            c.readTimeout = 70000
-            c.setRequestProperty("Content-Type", "application/json")
-            c.outputStream.use { it.write(JSONObject().put("url", link).toString().toByteArray()) }
-            if (c.responseCode != 200) return@withContext Result.failure(Exception(errorText(c)))
-            val j = JSONObject(c.inputStream.bufferedReader().readText())
-            Result.success(VideoInfo(
-                j.optString("title", "Video"),
-                j.optString("thumbnail").takeIf { it.isNotBlank() && it != "null" },
-                j.optString("uploader").takeIf { it.isNotBlank() && it != "null" },
-                if (j.has("duration") && !j.isNull("duration")) j.optDouble("duration").toInt() else null
-            ))
-        } catch (e: Exception) {
-            Result.failure(Exception("Could not reach the server. Check your internet."))
+    private fun friendly(e: Throwable): String {
+        val m = (e.message ?: "").lowercase()
+        return when {
+            "private" in m -> "This video is private."
+            "login" in m || "cookies" in m || "sign in" in m -> "This site needs login for this video."
+            "unsupported url" in m -> "This link is not supported."
+            "unable to resolve" in m || "network" in m || "timed out" in m -> "No internet connection."
+            else -> "Could not get this video. Make sure the link is public."
         }
     }
 
-    /** Downloads the video and saves it to Movies/ChatRewind. No storage permission needed (Android 10+). */
-    suspend fun save(ctx: Context, link: String): Result<Uri> = withContext(Dispatchers.IO) {
-        var uri: Uri? = null
+    suspend fun info(ctx: Context, link: String): Result<MediaInfo> = withContext(Dispatchers.IO) {
         try {
-            val c = URL("$BASE_URL/api/download?url=" + URLEncoder.encode(link, "UTF-8"))
-                .openConnection() as HttpURLConnection
-            c.connectTimeout = 10000
-            c.readTimeout = 300000
-            if (c.responseCode != 200) return@withContext Result.failure(Exception(errorText(c)))
+            ensureInit(ctx)
+            val req = YoutubeDLRequest(link).apply { addOption("--no-playlist") }
+            val i = YoutubeDL.getInstance().getInfo(req)
+            Result.success(MediaInfo(i.title ?: "Video", i.thumbnail, i.uploader, i.duration.takeIf { it > 0 }))
+        } catch (e: Exception) {
+            Result.failure(Exception(friendly(e)))
+        }
+    }
 
-            val values = ContentValues().apply {
-                put(MediaStore.Video.Media.DISPLAY_NAME, "ChatRewind_${System.currentTimeMillis()}.mp4")
-                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/ChatRewind")
-                put(MediaStore.Video.Media.IS_PENDING, 1)
+    /** Downloads to the app cache, then saves into Movies/ChatRewind (no storage permission needed). */
+    suspend fun save(ctx: Context, link: String, onProgress: (Float) -> Unit): Result<Uri> =
+        withContext(Dispatchers.IO) {
+            val dir = File(ctx.cacheDir, "dl_${System.currentTimeMillis()}").apply { mkdirs() }
+            var uri: Uri? = null
+            try {
+                ensureInit(ctx)
+                val req = YoutubeDLRequest(link).apply {
+                    addOption("--no-playlist")
+                    addOption("-f", "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b")
+                    addOption("--merge-output-format", "mp4")
+                    addOption("-o", File(dir, "%(id)s.%(ext)s").absolutePath)
+                }
+                YoutubeDL.getInstance().execute(req, null) { p, _, _ -> onProgress((p / 100f).coerceIn(0f, 1f)) }
+
+                val file = dir.listFiles()?.filter { it.isFile && it.length() > 0 && !it.name.endsWith(".part") }
+                    ?.maxByOrNull { it.length() }
+                    ?: throw Exception("empty")
+
+                val values = ContentValues().apply {
+                    put(MediaStore.Video.Media.DISPLAY_NAME, "ChatRewind_${System.currentTimeMillis()}.mp4")
+                    put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                    put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/ChatRewind")
+                    put(MediaStore.Video.Media.IS_PENDING, 1)
+                }
+                val resolver = ctx.contentResolver
+                uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+                    ?: throw Exception("Could not create the file.")
+                resolver.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out) } }
+                resolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
+                Result.success(uri)
+            } catch (e: Exception) {
+                uri?.let { ctx.contentResolver.delete(it, null, null) }
+                Result.failure(Exception(friendly(e)))
+            } finally {
+                dir.deleteRecursively()
             }
-            val resolver = ctx.contentResolver
-            uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
-                ?: return@withContext Result.failure(Exception("Could not create the file."))
-            var bytes = 0L
-            resolver.openOutputStream(uri)!!.use { out -> bytes = c.inputStream.use { it.copyTo(out) } }
-            if (bytes == 0L) throw Exception("Downloaded file is empty.")
-            resolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
-            Result.success(uri)
-        } catch (e: Exception) {
-            uri?.let { ctx.contentResolver.delete(it, null, null) }
-            Result.failure(Exception(e.message ?: "Download failed."))
         }
-    }
 }
