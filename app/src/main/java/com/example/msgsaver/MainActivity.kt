@@ -136,18 +136,19 @@ fun MainScaffold(
     adsInitialized: Boolean,
     onTab: (Int) -> Unit
 ) {
-    val tabs = listOf("💬" to "Messages", "🖼" to "Status", "🎤" to "Voice", "⚙" to "Settings")
+    val tabs = listOf("💬" to "Messages", "🖼" to "Status", "🎤" to "Voice", "⬇" to "Download", "⚙" to "Settings")
     val deleted = messages.count { it.isDeleted }
     val subtitle = when (tab) {
         0 -> "${messages.size} saved  •  $deleted deleted"
         1 -> "Keep the statuses you have viewed"
         2 -> "Listen to voice messages again"
+        3 -> "Save videos from a link"
         else -> "Setup and options"
     }
 
     LaunchedEffect(tab) {
         val name = when (tab) {
-            0 -> "Messages"; 1 -> "Status"; 2 -> "Voice"; else -> "Settings"
+            0 -> "Messages"; 1 -> "Status"; 2 -> "Voice"; 3 -> "Download"; else -> "Settings"
         }
         AnalyticsHelper.logScreenView(name)
     }
@@ -176,6 +177,7 @@ fun MainScaffold(
                 0 -> MessagesScreen(messages)
                 1 -> StatusScreen()
                 2 -> VoiceScreen()
+                3 -> DownloaderScreen()
                 else -> SettingsScreen()
             }
         }

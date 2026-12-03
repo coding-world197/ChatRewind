@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reel Downloader</title>
+<style>
+:root{--bg:#f6f3ee;--ink:#1b1a2e;--muted:#6b6880;--card:#fff;--line:#dcd7cc;--accent:#4b3fe0}
+@media (prefers-color-scheme:dark){:root{--bg:#14131f;--ink:#f1eefb;--muted:#9a96b3;--card:#1e1c2e;--line:#35324b;--accent:#8b82ff}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:var(--bg);color:var(--ink);font-family:Georgia,"Times New Roman",serif}
+main{width:100%;max-width:560px}
+h1{font-size:clamp(2.2rem,7vw,3.4rem);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+p.sub{color:var(--muted);margin:0 0 28px;font-size:1.05rem}
+.row{display:flex;gap:8px}
+input{flex:1;min-width:0;padding:14px 16px;font:inherit;font-size:1rem;border:1.5px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
+button,a.btn{padding:14px 20px;font:inherit;font-weight:700;border:0;border-radius:10px;background:var(--accent);color:#fff;cursor:pointer;text-decoration:none;display:inline-block;text-align:center}
+button:disabled{opacity:.6;cursor:wait}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+#msg{margin-top:14px;color:#c0392b;min-height:1.4em}
+#result{display:none;margin-top:20px;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+#result img{width:100%;max-height:320px;object-fit:cover;display:block}
+#result .body{padding:16px;display:grid;gap:12px}
+#title{font-weight:700}
+#meta{color:var(--muted);font-size:.9rem}
+</style>
+</head>
+<body>
+<main>
+  <h1>Reel link paste karein, video save karein.</h1>
+  <p class="sub">Instagram, Facebook, TikTok aur YouTube ki public videos.</p>
+  <div class="row">
+    <input id="url" type="url" placeholder="https://www.instagram.com/reel/..." aria-label="Video link">
+    <button id="go">Fetch</button>
+  </div>
+  <div id="msg" role="alert"></div>
+  <section id="result">
+    <img id="thumb" alt="">
+    <div class="body">
+      <div><div id="title"></div><div id="meta"></div></div>
+      <a id="dl" class="btn" href="#">Download video</a>
+    </div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+$("go").onclick = async () => {
+  const url = $("url").value.trim();
+  $("msg").textContent = ""; $("result").style.display = "none";
+  if (!url) { $("msg").textContent = "Pehle link paste karein."; return; }
+  $("go").disabled = true; $("go").textContent = "Dhoond raha hai...";
+  try {
+    const r = await fetch("/api/info", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({url})});
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error);
+    $("thumb").src = d.thumbnail || ""; $("thumb").style.display = d.thumbnail ? "block" : "none";
+    $("title").textContent = d.title;
+    $("meta").textContent = [d.uploader, d.duration && Math.round(d.duration) + " sec"].filter(Boolean).join(" • ");
+    $("dl").href = "/api/download?url=" + encodeURIComponent(url);
+    $("result").style.display = "block";
+  } catch (e) { $("msg").textContent = e.message || "Kuch ghalat ho gaya."; }
+  $("go").disabled = false; $("go").textContent = "Fetch";
+};
+$("url").addEventListener("keydown", e => e.key === "Enter" && $("go").click());
+</script>
+</body>
+</html>

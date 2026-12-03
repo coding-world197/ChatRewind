@@ -1,0 +1,6 @@
+Downloader backend (folder: backend/)
+1. cd backend && npm install && npm start      (needs yt-dlp, ffmpeg, deno, cookies.txt - see backend/README.md)
+2. Emulator: BASE_URL in Downloader.kt is already http://10.0.2.2:5000
+   Real phone: set BASE_URL to http://<your-PC-IP>:5000 (same Wi-Fi)
+3. Live: deploy backend/ with its Dockerfile (Railway/Render/VPS), set BASE_URL to the https URL,
+   then remove android:usesCleartextTraffic from AndroidManifest.xml.
