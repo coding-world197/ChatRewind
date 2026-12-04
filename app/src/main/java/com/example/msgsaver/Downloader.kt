@@ -9,6 +9,8 @@ import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -17,6 +19,27 @@ data class MediaInfo(val title: String, val thumbnail: String?, val uploader: St
 /** Runs yt-dlp directly inside the app (youtubedl-android). No server needed. */
 object Downloader {
     private var ready = false
+    private var engineUpdated = false
+    private var updateAttempts = 0
+    private val updateLock = Mutex()
+
+    /**
+     * Facebook/TikTok/etc. change often, so the yt-dlp bundled in the APK gets outdated.
+     * This downloads the newest yt-dlp (nightly build) once per app run, so downloads keep working
+     * without releasing a new APK. If the phone is offline it silently skips and tries again later.
+     */
+    private suspend fun updateEngineOnce(ctx: Context) {
+      updateLock.withLock {
+        if (engineUpdated || updateAttempts >= 2) return@withLock
+        updateAttempts++
+        try {
+            YoutubeDL.getInstance().updateYoutubeDL(ctx.applicationContext, YoutubeDL.UpdateChannel.NIGHTLY)
+            engineUpdated = true
+        } catch (e: Exception) {
+            Log.e("Downloader", "engine update failed", e)
+        }
+      }
+    }
 
     @Synchronized
     private fun ensureInit(ctx: Context) {
@@ -36,6 +59,7 @@ object Downloader {
             "private" in m -> "This video is private."
             "login" in m || "cookies" in m || "sign in" in m -> "This site needs login for this video."
             "unsupported url" in m -> "This link is not supported."
+            "cannot parse data" in m || "please report" in m -> "This site changed recently. Connect to the internet, close the app, open it again and retry so the downloader can update itself.$detail"
             "unable to resolve" in m || "network" in m || "timed out" in m -> "No internet connection."
             else -> "Could not get this video. Make sure the link is public.$detail"
         }
@@ -44,6 +68,7 @@ object Downloader {
     suspend fun info(ctx: Context, link: String): Result<MediaInfo> = withContext(Dispatchers.IO) {
         try {
             ensureInit(ctx)
+            updateEngineOnce(ctx)
             val req = YoutubeDLRequest(link).apply { addOption("--no-playlist") }
             val i = YoutubeDL.getInstance().getInfo(req)
             Result.success(MediaInfo(i.title ?: "Video", i.thumbnail, i.uploader, i.duration.takeIf { it > 0 }))
