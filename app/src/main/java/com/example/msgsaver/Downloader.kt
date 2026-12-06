@@ -19,6 +19,12 @@ data class MediaInfo(val title: String, val thumbnail: String?, val uploader: St
 /** Runs yt-dlp directly inside the app (youtubedl-android). No server needed. */
 object Downloader {
     private var ready = false
+    @Volatile private var insecure = false  // set to true only if HTTPS certificate checks fail on this phone
+
+    private fun isSsl(e: Throwable): Boolean {
+        val m = (e.message ?: "").lowercase()
+        return "ssl" in m || "certificate" in m
+    }
     private var engineUpdated = false
     private var updateAttempts = 0
     private val updateLock = Mutex()
@@ -56,6 +62,7 @@ object Downloader {
         val line = raw.lines().lastOrNull { it.contains("ERROR", true) } ?: raw.lines().lastOrNull { it.isNotBlank() } ?: ""
         val detail = if (line.isBlank()) "" else "\n\nDetails: " + line.take(180)
         return when {
+            "ssl" in m || "certificate" in m -> "Secure connection failed. Check your phone’s date and time, then try again."
             "private" in m -> "This video is private."
             "login" in m || "cookies" in m || "sign in" in m -> "This site needs login for this video."
             "unsupported url" in m -> "This link is not supported."
@@ -69,8 +76,15 @@ object Downloader {
         try {
             ensureInit(ctx)
             updateEngineOnce(ctx)
-            val req = YoutubeDLRequest(link).apply { addOption("--no-playlist") }
-            val i = YoutubeDL.getInstance().getInfo(req)
+            fun request() = YoutubeDLRequest(link).apply {
+                addOption("--no-playlist")
+                if (insecure) addOption("--no-check-certificates")
+            }
+            val i = try {
+                YoutubeDL.getInstance().getInfo(request())
+            } catch (e: Exception) {
+                if (!insecure && isSsl(e)) { insecure = true; YoutubeDL.getInstance().getInfo(request()) } else throw e
+            }
             Result.success(MediaInfo(i.title ?: "Video", i.thumbnail, i.uploader, i.duration.takeIf { it > 0 }))
         } catch (e: Exception) {
             Result.failure(Exception(friendly(e)))
@@ -88,11 +102,13 @@ object Downloader {
                 val formats = listOf("bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b", "b[ext=mp4]/b")
                 var file: File? = null
                 var lastErr: Throwable? = null
+                for (round in 0..1) {
                 for (f in formats) {
                     dir.listFiles()?.forEach { it.delete() }
                     try {
                         val req = YoutubeDLRequest(link).apply {
                             addOption("--no-playlist")
+                            if (insecure) addOption("--no-check-certificates")
                             addOption("-f", f)
                             addOption("--merge-output-format", "mp4")
                             addOption("-o", File(dir, "%(id)s.%(ext)s").absolutePath)
@@ -107,6 +123,9 @@ object Downloader {
                         lastErr = e
                         Log.e("Downloader", "attempt with format $f failed", e)
                     }
+                }
+                if (file != null || insecure || lastErr?.let { isSsl(it) } != true) break
+                insecure = true
                 }
                 if (file == null) throw lastErr ?: Exception("download failed")
 
