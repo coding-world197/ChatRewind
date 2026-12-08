@@ -136,7 +136,7 @@ fun MainScaffold(
     adsInitialized: Boolean,
     onTab: (Int) -> Unit
 ) {
-    val tabs = listOf("💬" to "Messages", "🖼" to "Status", "🎤" to "Voice", "⬇" to "Download", "⚙" to "Settings")
+    val tabs = listOf("💬" to "Message", "🖼" to "Status", "🎤" to "Voice", "⬇" to "Download", "⚙" to "Settings")
     val deleted = messages.count { it.isDeleted }
     val subtitle = when (tab) {
         0 -> "${messages.size} saved  •  $deleted deleted"
