@@ -20,8 +20,8 @@ android {
         minSdk = 29
         targetSdk = 34
         // IMPORTANT: increase versionCode by 1 for every update you release
-        versionCode = 41
-        versionName = "4.9.6"
+        versionCode = 42
+        versionName = "4.9.7"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
     packaging { jniLibs { useLegacyPackaging = true } }
