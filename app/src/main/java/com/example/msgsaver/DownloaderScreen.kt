@@ -25,6 +25,7 @@ fun DownloaderScreen() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
+    LaunchedEffect(Unit) { Downloader.warmUp(ctx) }
     var link by remember { mutableStateOf("") }
     var info by remember { mutableStateOf<MediaInfo?>(null) }
     var error by remember { mutableStateOf("") }

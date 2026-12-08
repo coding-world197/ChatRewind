@@ -1,13 +1,13 @@
 {
   "project_info": {
-    "project_number": "1034014311828",
-    "project_id": "chatrewind-95545",
-    "storage_bucket": "chatrewind-95545.firebasestorage.app"
+    "project_number": "692295295852",
+    "project_id": "chatrewind-c1a43",
+    "storage_bucket": "chatrewind-c1a43.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:1034014311828:android:9982d1264ace8e13b83b81",
+        "mobilesdk_app_id": "1:692295295852:android:452ad4d37637a66237c949",
         "android_client_info": {
           "package_name": "com.example.msgsaver"
         }
@@ -15,7 +15,7 @@
       "oauth_client": [],
       "api_key": [
         {
-          "current_key": "AIzaSyDfX8jLjOkKOOfF15pPnDSWn3V0EsTb1VU"
+          "current_key": "AIzaSyBKdznOskTUhRhKgkOcaSjwdqG94SAvNPM"
         }
       ],
       "services": {
