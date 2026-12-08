@@ -9,11 +9,18 @@ import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
+import java.io.RandomAccessFile
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.atomic.AtomicLong
 
 data class MediaInfo(val title: String, val thumbnail: String?, val uploader: String?, val duration: Int?)
 
@@ -146,6 +153,122 @@ object Downloader {
         }
     }
 
+    // ---------- Fast path: download the video file directly (no Python, 4 parallel connections) ----------
+
+    private class DirectPick(val url: String, val headers: Map<String, String>)
+
+    private fun JSONObject.str(name: String): String = optString(name, "").let { if (it == "null") "" else it }
+
+    /** Finds a ready single file (video + audio in one) in the saved info. Returns null if yt-dlp must do the work. */
+    private fun pickDirect(json: JSONObject): DirectPick? {
+        val formats = json.optJSONArray("formats") ?: return null
+        var best: JSONObject? = null
+        var bestH = -1
+        var splitH = 0
+        for (i in 0 until formats.length()) {
+            val f = formats.optJSONObject(i) ?: continue
+            if (f.str("url").isBlank()) continue
+            val v = f.str("vcodec")
+            val a = f.str("acodec")
+            val h = f.optInt("height", 0)
+            if (v == "none") continue                                        // audio only
+            if (a == "none" && v.isNotBlank()) { splitH = maxOf(splitH, h); continue }  // video only
+            val proto = f.str("protocol")
+            if (proto != "https" && proto != "http") continue                // HLS/DASH need yt-dlp
+            if (f.str("ext").lowercase() in listOf("webm", "mkv", "flv", "avi")) continue
+            if (h > 1080) continue
+            if (h > bestH) { best = f; bestH = h }
+        }
+        val b = best ?: return null
+        if (splitH > maxOf(bestH, 0) + 100) return null                     // a clearly better split stream exists
+        val headers = HashMap<String, String>()
+        (b.optJSONObject("http_headers") ?: json.optJSONObject("http_headers"))?.let { o ->
+            o.keys().forEach { k -> headers[k] = o.optString(k) }
+        }
+        headers.keys.filter { it.equals("Accept-Encoding", true) || it.equals("Range", true) }.forEach { headers.remove(it) }
+        headers["Accept-Encoding"] = "identity"
+        b.str("cookies").takeIf { it.isNotBlank() }?.let { headers["Cookie"] = it }
+        return DirectPick(b.str("url"), headers)
+    }
+
+    private suspend fun directDownload(url: String, headers: Map<String, String>, out: File, onProgress: (Float) -> Unit) {
+        fun open(range: String?): HttpURLConnection {
+            val c = URL(url).openConnection() as HttpURLConnection
+            c.connectTimeout = 15000
+            c.readTimeout = 30000
+            c.instanceFollowRedirects = true
+            headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
+            if (c.getRequestProperty("User-Agent") == null)
+                c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36")
+            if (range != null) c.setRequestProperty("Range", range)
+            return c
+        }
+
+        // Ask for the first byte only: tells us the total size and whether the server allows ranges.
+        var total = -1L
+        val probe = open("bytes=0-0")
+        try {
+            val code = probe.responseCode
+            if (code == 206) total = probe.getHeaderField("Content-Range")?.substringAfter('/')?.trim()?.toLongOrNull() ?: -1L
+            else if (code !in 200..299) throw Exception("HTTP $code")
+        } finally { probe.disconnect() }
+
+        val done = AtomicLong(0)
+        if (total > 2_000_000L) {
+            RandomAccessFile(out, "rw").use { it.setLength(total) }
+            val parts = 4
+            val size = total / parts
+            coroutineScope {
+                (0 until parts).map { i ->
+                    async(Dispatchers.IO) {
+                        val start = i * size
+                        val end = if (i == parts - 1) total - 1 else start + size - 1
+                        val c = open("bytes=$start-$end")
+                        try {
+                            if (c.responseCode != 206) throw Exception("HTTP ${c.responseCode}")
+                            RandomAccessFile(out, "rw").use { raf ->
+                                raf.seek(start)
+                                val buf = ByteArray(128 * 1024)
+                                var pos = start
+                                c.inputStream.use { ins ->
+                                    while (true) {
+                                        val n = ins.read(buf)
+                                        if (n < 0) break
+                                        raf.write(buf, 0, n)
+                                        pos += n
+                                        onProgress((done.addAndGet(n.toLong()).toFloat() / total).coerceIn(0f, 1f))
+                                    }
+                                }
+                                if (pos != end + 1) throw Exception("incomplete part")
+                            }
+                        } finally { c.disconnect() }
+                    }
+                }.awaitAll()
+            }
+            if (out.length() != total) throw Exception("size mismatch")
+        } else {
+            val c = open(null)
+            try {
+                if (c.responseCode !in 200..299) throw Exception("HTTP ${c.responseCode}")
+                val len = c.contentLengthLong
+                out.outputStream().use { os ->
+                    c.inputStream.use { ins ->
+                        val buf = ByteArray(128 * 1024)
+                        var got = 0L
+                        while (true) {
+                            val n = ins.read(buf)
+                            if (n < 0) break
+                            os.write(buf, 0, n)
+                            got += n
+                            if (len > 0) onProgress((got.toFloat() / len).coerceIn(0f, 1f))
+                        }
+                    }
+                }
+            } finally { c.disconnect() }
+        }
+        if (!out.exists() || out.length() == 0L) throw Exception("empty file")
+    }
+
     private fun usableInfo(link: String): File? =
         cachedFile?.takeIf { cachedLink == link && it.exists() && System.currentTimeMillis() - cachedAt < INFO_MAX_AGE_MS }
 
@@ -160,6 +283,25 @@ object Downloader {
                 val modes = if (infoFile != null) listOf(true, false) else listOf(false)
                 var file: File? = null
                 var lastErr: Throwable? = null
+
+                // 1) Fast path: plain download of the ready video file, using the info saved by Fetch.
+                if (infoFile != null) {
+                    try {
+                        val pick = pickDirect(JSONObject(infoFile.readText()))
+                        if (pick != null) {
+                            val out = File(dir, "video.mp4")
+                            directDownload(pick.url, pick.headers, out, onProgress)
+                            file = out
+                        }
+                    } catch (e: Exception) {
+                        Log.e("Downloader", "direct download failed, falling back to yt-dlp", e)
+                        dir.listFiles()?.forEach { it.delete() }
+                        file = null
+                    }
+                }
+
+                // 2) Fallback: yt-dlp (handles merging, HLS, DASH and everything else).
+                if (file == null) {
                 outer@ for (round in 0..1) {
                     for (f in listOf(FORMAT, FORMAT_SIMPLE)) {
                         for (useInfo in modes) {
@@ -189,6 +331,7 @@ object Downloader {
                     }
                     if (insecure || lastErr?.let { isSsl(it) } != true) break
                     insecure = true
+                }
                 }
                 val saved = file ?: throw (lastErr ?: Exception("download failed"))
 
