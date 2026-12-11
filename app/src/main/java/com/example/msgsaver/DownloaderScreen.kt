@@ -19,6 +19,11 @@ import coil.compose.AsyncImage
 
 @Composable
 fun DownloaderScreen() {
+    if (SnapUi.open) SnapRecoveryScreen() else VideoLinkContent()
+}
+
+@Composable
+private fun VideoLinkContent() {
     val ctx = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val ui = DownloadUi
@@ -94,6 +99,22 @@ fun DownloaderScreen() {
                         }
                     }
                 }
+            }
+        }
+
+        Spacer(Modifier.height(20.dp))
+        Card(
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(Modifier.padding(14.dp)) {
+                Text("Snapchat Memories recovery", fontWeight = FontWeight.Bold)
+                Text(
+                    "Import your Snapchat My Data export and restore dates, GPS and captions.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(onClick = { SnapUi.open = true }, modifier = Modifier.fillMaxWidth()) { Text("Open") }
             }
         }
     }
