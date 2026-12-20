@@ -136,7 +136,7 @@ fun MainScaffold(
     adsInitialized: Boolean,
     onTab: (Int) -> Unit
 ) {
-    val tabs = listOf("💬" to "Messages", "🖼" to "Status", "🎤" to "Voice", "⬇" to "Download", "⚙" to "Settings")
+    val navTabs = rememberNavTabs()
     val deleted = messages.count { it.isDeleted }
     val subtitle = when (tab) {
         0 -> "${messages.size} saved  •  $deleted deleted"
@@ -161,14 +161,7 @@ fun MainScaffold(
                 // AdMob banner appears above the existing navigation bar.
                 BannerAd(enabled = adsInitialized)
 
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                    tabs.forEachIndexed { i, (emoji, label) ->
-                        NavigationBarItem(
-                            selected = tab == i, onClick = { onTab(i) },
-                            icon = { Text(emoji, fontSize = 20.sp) }, label = { Text(label) }
-                        )
-                    }
-                }
+                FloatingNavBar(tabs = navTabs, selected = tab, onSelect = onTab)
             }
         }
     ) { pad ->
